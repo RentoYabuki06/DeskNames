@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Testing
 import DeskNamesCore
@@ -141,4 +142,49 @@ private func display(_ spaces: [[String: Any]], current: [String: Any], id: Stri
 
     try check([], remaining: ids)
     #expect(checked == 5040)
+}
+
+@Test func labelsUseLiveUUIDsAndLeaveOtherTilesUntouched() throws {
+    let a = UUID(), b = UUID(), unnamed = UUID()
+    let full = space(UUID(), type: 4)
+    let titles = [a: DesktopName("資料", tint: .teal)!, b: DesktopName("開発", tint: .purple)!]
+    let bar = CGRect(x: 0, y: 0, width: 1920, height: 146)
+    let frames = (0..<4).map { CGRect(x: 360 + 176 * $0, y: 28, width: 144, height: 90) }
+
+    for order in [[a, b], [b, a]] {
+        let snapshot = [display([space(order[0]), full, space(unnamed), space(order[1])], current: space(a))]
+        let layout = SpaceLayout(snapshot: snapshot, activeDisplayID: nil)
+        let screen = try #require(layout.activeDisplay)
+        let labels = screen.labels(strip: bar, tiles: frames, primaryHeight: 1200) { titles[$0] }
+        #expect(labels.map(\.id) == order)
+        #expect(labels.map(\.name) == order.compactMap { titles[$0] })
+        #expect(labels.filter(\.isCurrent).map(\.id) == [a])
+        #expect(labels.map(\.frame.midX) == [432, 960])
+        #expect(labels.map(\.frame.midY) == [1068, 1068])
+        #expect(screen.labels(strip: bar, tiles: Array(frames.dropLast()), primaryHeight: 1200) {
+            titles[$0]
+        }.isEmpty)
+        #expect(screen.labels(strip: bar, tiles: frames.reversed(), primaryHeight: 1200) {
+            titles[$0]
+        }.isEmpty)
+    }
+}
+
+@Test func compactLabelsRespectAdjacentTilesAndSecondaryScreenCoordinates() throws {
+    let a = UUID(), b = UUID()
+    let snapshot = [display([space(a), space(b)], current: space(b), id: "external")]
+    let layout = SpaceLayout(snapshot: snapshot, activeDisplayID: "external")
+    let screen = try #require(layout.activeDisplay)
+    let bar = CGRect(x: -1920, y: -360, width: 1920, height: 40)
+    let frames = [CGRect(x: -1291.5, y: -392, width: 65, height: 24),
+                  CGRect(x: -1194.5, y: -392, width: 67, height: 24)]
+    let labels = screen.labels(strip: bar, tiles: frames, primaryHeight: 1200) { _ in
+        DesktopName("日本語のとても長いデスクトップ名 📚", tint: .pink)
+    }
+    let first = try #require(labels.first)
+    let last = try #require(labels.last)
+    #expect(first.frame.midX == frames[0].midX)
+    #expect(first.frame.midY == 1540)
+    #expect(first.frame.maxX + 5 <= last.frame.minX)
+    #expect(screen.labels(strip: bar, tiles: frames, primaryHeight: 1200) { _ in nil }.isEmpty)
 }

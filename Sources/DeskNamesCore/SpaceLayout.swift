@@ -5,7 +5,7 @@ public struct Desktop: Identifiable, Equatable, Sendable {
     /// A hint for the UI, recomputed from the current display order.
     public let position: Int
     /// Mission Control also includes full-screen apps, unlike the editor.
-    fileprivate let tileIndex: Int
+    let tileIndex: Int
 }
 
 public struct Display: Identifiable, Equatable, Sendable {
@@ -19,7 +19,7 @@ public struct Display: Identifiable, Equatable, Sendable {
     public let desktops: [Desktop]
     public let current: Current
     public let skipped: Int
-    fileprivate let tileCount: Int
+    let tileCount: Int
 
     public var currentID: UUID? {
         if case .desktop(let id) = current { return id }
