@@ -19,6 +19,33 @@ enum MissionControl {
 
     private static let app = URL(fileURLWithPath: "/System/Applications/Mission Control.app")
 
+    static func root(in dock: AXUIElement) -> AXUIElement? {
+        child("mc", in: dock)
+    }
+
+    static func labels(in root: AXUIElement, layout: SpaceLayout,
+                       names: DesktopNames) -> [MissionControlLabel] {
+        guard let primaryHeight = NSScreen.screens.first?.frame.height else { return [] }
+        return layout.displays.flatMap { display -> [MissionControlLabel] in
+            guard let list = spaceList(in: root, displayID: display.id),
+                  let strip = frame(of: list) else { return [] }
+            let buttons = children(of: list)
+            let frames = buttons.compactMap { frame(of: $0) }
+            guard frames.count == buttons.count else { return [] }
+            return display.labels(strip: strip, tiles: frames, primaryHeight: primaryHeight) {
+                names[$0]
+            }
+        }
+    }
+
+    private static func frame(of element: AXUIElement) -> CGRect? {
+        guard let raw = attribute(element, "AXFrame"), CFGetTypeID(raw) == AXValueGetTypeID()
+        else { return nil }
+        var frame = CGRect.zero
+        guard AXValueGetValue(raw as! AXValue, .cgRect, &frame) else { return nil }
+        return frame
+    }
+
     static func openPermissionSettings() {
         // The SDK imports kAXTrustedCheckOptionPrompt as a mutable global in Swift 6.
         let prompt = "AXTrustedCheckOptionPrompt"
@@ -37,14 +64,14 @@ enum MissionControl {
 
         let dock = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(dock, 0.25)
-        let openedHere = child("mc", in: dock) == nil
+        let openedHere = root(in: dock) == nil
         if openedHere && !NSWorkspace.shared.open(app) { throw Failure.unavailable }
 
         let clock = ContinuousClock()
         let deadline = clock.now + .seconds(1.5)
         var pressed = false
         defer {
-            if openedHere && !pressed && child("mc", in: dock) != nil {
+            if openedHere && !pressed && root(in: dock) != nil {
                 NSWorkspace.shared.open(app)
             }
         }
@@ -54,7 +81,7 @@ enum MissionControl {
         try await Task.sleep(for: .milliseconds(340))
         while clock.now < deadline {
             try await Task.sleep(for: .milliseconds(35))
-            guard let root = child("mc", in: dock) else { continue }
+            guard let root = root(in: dock) else { continue }
             guard let target = layout()?.target(for: id) else { throw Failure.changed }
             if target.isCurrent { return }
             guard let list = spaceList(in: root, displayID: target.displayID) else { continue }

@@ -27,6 +27,7 @@ extension Tint {
 
 struct PopoverView: View {
     @ObservedObject var model: DeskModel
+    @ObservedObject var overlay: MissionControlOverlay
     @AppStorage("showOnSwitch") private var showOnSwitch = true
     let maxListHeight: CGFloat
     let selectDesktop: (UUID) -> Void
@@ -72,8 +73,8 @@ struct PopoverView: View {
                     Button("もう一度試す") { model.refresh() }
                 }.frame(height: 154)
             } else {
-                if model.needsAccessibility {
-                    notice("移動には「アクセシビリティ」でDeskNamesの許可が必要です。許可後、もう一度行をクリックしてください。")
+                if model.needsAccessibility || (overlay.enabled && !overlay.trusted) {
+                    notice("Mission Controlでの名前表示と移動には、「アクセシビリティ」でDeskNamesを許可してください。")
                     Button("アクセシビリティ設定を開く") {
                         MissionControl.openPermissionSettings()
                     }
@@ -89,19 +90,26 @@ struct PopoverView: View {
             }
             Divider()
 
-            HStack {
-                Text("切り替え時に名前を表示").font(.system(size: 12))
-                Spacer()
-                Toggle("切り替え時に名前を表示", isOn: $showOnSwitch)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
+            VStack(spacing: 10) {
+                setting("Mission Controlに名前を表示", isOn: $overlay.enabled)
+                setting("切り替え時に名前を表示", isOn: $showOnSwitch)
             }
             .padding(.horizontal, 18)
-            .frame(height: 46)
+            .padding(.vertical, 12)
         }
         .frame(width: 344)
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func setting(_ title: String, isOn: Binding<Bool>) -> some View {
+        HStack {
+            Text(title).font(.system(size: 12))
+            Spacer()
+            Toggle(title, isOn: isOn)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.small)
+        }
     }
 
     private func notice(_ text: String) -> some View {

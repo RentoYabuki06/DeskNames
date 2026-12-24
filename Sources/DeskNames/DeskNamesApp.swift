@@ -17,6 +17,7 @@ enum DeskNamesApp {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let model = DeskModel()
+    private lazy var overlay = MissionControlOverlay(model: model)
     private let banner = SwitchBanner()
     private let popover = NSPopover()
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -40,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
         update(previous: nil, current: nil)
         model.refresh()
+        overlay.start()
 
         let workspace = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didWakeNotification,
@@ -154,7 +156,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         model.refresh()
         banner.hide()
         let height = button.window?.screen?.visibleFrame.height ?? 700
-        let view = PopoverView(model: model, maxListHeight: min(520, max(150, height - 260))) {
+        let view = PopoverView(model: model, overlay: overlay,
+                               maxListHeight: min(520, max(150, height - 290))) {
             [weak self] id in self?.selectDesktop(id)
         }
         let host = NSHostingController(rootView: view)
