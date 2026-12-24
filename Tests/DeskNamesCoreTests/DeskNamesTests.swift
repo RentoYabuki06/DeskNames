@@ -52,7 +52,8 @@ private func display(_ spaces: [[String: Any]], current: [String: Any], id: Stri
 }
 
 @Test func rejectsAmbiguousOrUnavailableIDs() throws {
-    let duplicate = space(UUID())
+    let duplicateID = UUID()
+    let duplicate = space(duplicateID)
     let bad: [String: Any] = ["type": 0, "uuid": "", "ManagedSpaceID": 5]
     let zero: [String: Any] = ["type": 0, "uuid": "00000000-0000-0000-0000-000000000000"]
     let valid = UUID()
@@ -64,6 +65,35 @@ private func display(_ spaces: [[String: Any]], current: [String: Any], id: Stri
     #expect(screen.desktops.map(\.id) == [valid])
     #expect(screen.desktops.first?.position == 4)
     #expect(screen.current == .unknown)
+    #expect(layout.target(for: valid)?.tileIndex == 3)
+    #expect(layout.target(for: valid)?.tileCount == 6)
+    #expect(layout.target(for: duplicateID) == nil)
+}
+
+@Test func clickResolvesTheLatestTileByUUID() throws {
+    let a = UUID(), b = UUID(), c = UUID()
+    let fullscreen = space(UUID(), type: 4)
+    let initial = SpaceLayout(snapshot: [
+        display([space(a), space(b), space(c)], current: space(c))
+    ], activeDisplayID: nil)
+    let selected = try #require(initial.activeDisplay?.desktops.first?.id)
+    #expect(initial.target(for: selected)?.tileIndex == 0)
+    #expect(initial.target(for: c)?.isCurrent == true)
+
+    let moved = SpaceLayout(snapshot: [
+        display([space(c)], current: space(c), id: "ABC"),
+        display([space(b), fullscreen, space(a)], current: fullscreen, id: "DEF"),
+    ], activeDisplayID: "ABC")
+    let destination = try #require(moved.target(for: selected))
+    #expect(destination.displayID == "DEF")
+    #expect(destination.tileIndex == 2)
+    #expect(destination.tileCount == 3)
+    #expect(!destination.isCurrent)
+
+    let replaced = SpaceLayout(snapshot: [
+        display([space(b), fullscreen, space(UUID())], current: space(b), id: "DEF")
+    ], activeDisplayID: "DEF")
+    #expect(replaced.target(for: selected) == nil)
 }
 
 @Test func multipleDisplaysAndFullScreen() throws {
@@ -100,6 +130,7 @@ private func display(_ spaces: [[String: Any]], current: [String: Any], id: Stri
             let active = try #require(layout.activeDisplay)
             #expect(active.currentID == selected)
             #expect(active.desktops.map { titles[$0.id] } == prefix.map { titles[$0] })
+            #expect(layout.target(for: selected)?.tileIndex == prefix.firstIndex(of: selected))
             checked += 1
             return
         }

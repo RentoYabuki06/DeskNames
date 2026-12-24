@@ -4,6 +4,8 @@ public struct Desktop: Identifiable, Equatable, Sendable {
     public let id: UUID
     /// A hint for the UI, recomputed from the current display order.
     public let position: Int
+    /// Mission Control also includes full-screen apps, unlike the editor.
+    fileprivate let tileIndex: Int
 }
 
 public struct Display: Identifiable, Equatable, Sendable {
@@ -17,11 +19,20 @@ public struct Display: Identifiable, Equatable, Sendable {
     public let desktops: [Desktop]
     public let current: Current
     public let skipped: Int
+    fileprivate let tileCount: Int
 
     public var currentID: UUID? {
         if case .desktop(let id) = current { return id }
         return nil
     }
+}
+
+/// Valid only for the snapshot that produced it. Persist the UUID alone.
+public struct DesktopTarget: Equatable, Sendable {
+    public let displayID: String
+    public let tileIndex: Int
+    public let tileCount: Int
+    public let isCurrent: Bool
 }
 
 public struct SpaceLayout: Equatable, Sendable {
@@ -34,7 +45,17 @@ public struct SpaceLayout: Equatable, Sendable {
     }
 
     public func contains(_ id: UUID) -> Bool {
-        displays.contains { $0.desktops.contains { $0.id == id } }
+        target(for: id) != nil
+    }
+
+    public func target(for id: UUID) -> DesktopTarget? {
+        for display in displays {
+            if let desktop = display.desktops.first(where: { $0.id == id }) {
+                return DesktopTarget(displayID: display.id, tileIndex: desktop.tileIndex,
+                                     tileCount: display.tileCount, isCurrent: display.currentID == id)
+            }
+        }
+        return nil
     }
 
     private static func desktopID(_ space: [String: Any]) -> UUID? {
@@ -51,18 +72,21 @@ public struct SpaceLayout: Equatable, Sendable {
         let records = snapshot.compactMap { record -> (String, [[String: Any]], [String: Any])? in
             guard let display = record["Display Identifier"] as? String, !display.isEmpty,
                   let spaces = record["Spaces"] as? [[String: Any]] else { return nil }
-            let desktops = spaces.filter { $0["type"] as? Int == 0 }
-            return (display.uppercased(), desktops, record["Current Space"] as? [String: Any] ?? [:])
+            return (display.uppercased(), spaces, record["Current Space"] as? [String: Any] ?? [:])
         }
 
         var counts: [UUID: Int] = [:]
-        for (_, desktops, _) in records {
-            for id in desktops.compactMap(Self.desktopID) { counts[id, default: 0] += 1 }
+        for (_, spaces, _) in records {
+            for space in spaces where space["type"] as? Int == 0 {
+                if let id = Self.desktopID(space) { counts[id, default: 0] += 1 }
+            }
         }
         displays = records.map { display, spaces, current in
-            let desktops = spaces.enumerated().compactMap { index, space -> Desktop? in
+            let tiles = spaces.indices.filter { spaces[$0]["type"] as? Int == 0 }
+            let desktops = tiles.enumerated().compactMap { index, tile -> Desktop? in
+                let space = spaces[tile]
                 guard let id = Self.desktopID(space), counts[id] == 1 else { return nil }
-                return Desktop(id: id, position: index + 1)
+                return Desktop(id: id, position: index + 1, tileIndex: tile)
             }
 
             let selected: Display.Current
@@ -75,7 +99,7 @@ public struct SpaceLayout: Equatable, Sendable {
                 selected = .unknown
             }
             return Display(id: display, desktops: desktops, current: selected,
-                           skipped: spaces.count - desktops.count)
+                           skipped: tiles.count - desktops.count, tileCount: spaces.count)
         }
     }
 }
