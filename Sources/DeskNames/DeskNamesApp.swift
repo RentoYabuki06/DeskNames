@@ -20,13 +20,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private lazy var overlay = MissionControlOverlay(model: model)
     private let banner = SwitchBanner()
     private let popover = NSPopover()
+    private let hover = MenuBarHover()
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private var delayedRefresh: Task<Void, Never>?
     private var timer: Timer?
     private var isSwitching = false
+    private var listAnchor: NSPoint?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        UserDefaults.standard.register(defaults: ["showOnSwitch": true])
+        UserDefaults.standard.register(defaults: ["showOnSwitch": true, "openOnHover": true])
         installEditMenu()
         popover.behavior = .transient
         popover.delegate = self
@@ -42,6 +44,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         update(previous: nil, current: nil)
         model.refresh()
         overlay.start()
+        if let button = item.button {
+            hover.start(button: button, popover: popover) { [weak self] in
+                guard let self, !self.isSwitching else { return }
+                self.showPopover(preview: true)
+            }
+        }
 
         let workspace = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didWakeNotification,
@@ -50,6 +58,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
         NotificationCenter.default.addObserver(self, selector: #selector(workspaceChanged),
             name: NSApplication.didChangeScreenParametersNotification, object: nil)
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        hover.stop()
     }
 
     private func updatePolling() {
@@ -87,7 +99,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let title = name?.title ?? (display?.current == .fullScreen ? "フルスクリーン" : "DeskNames")
         let button = item.button
         button?.title = " " + abbreviated(title)
-        button?.toolTip = name == nil ? "デスクトップ名を編集" : "\(title) — DeskNames"
         button?.setAccessibilityLabel("DeskNames、\(title)")
 
         guard previous?.activeDisplay?.current != display?.current ||
@@ -114,7 +125,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     @objc private func togglePopover() {
-        if popover.isShown { popover.performClose(nil) } else { showPopover() }
+        let wasPreview = hover.previewing
+        hover.pin()
+        if wasPreview && popover.isShown {
+            NSApp.activate()
+            popover.contentViewController?.view.window?.makeKey()
+        } else if popover.isShown {
+            popover.performClose(nil)
+        } else {
+            showPopover()
+        }
     }
 
     private func selectDesktop(_ id: UUID) {
@@ -151,7 +171,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         return true
     }
 
-    private func showPopover() {
+    private func showPopover(preview: Bool = false) {
         guard let button = item.button else { return }
         model.refresh()
         banner.hide()
@@ -163,13 +183,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let host = NSHostingController(rootView: view)
         host.sizingOptions = [.preferredContentSize]
         popover.contentViewController = host
-        NSApp.activate()
+        popover.animates = !preview
+        if !preview { NSApp.activate() }
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-        popover.contentViewController?.view.window?.makeKey()
+        if let window = host.view.window {
+            if !preview { window.makeKey() }
+            listAnchor = NSPoint(x: window.frame.minX, y: window.frame.maxY)
+            NotificationCenter.default.addObserver(self, selector: #selector(keepListPosition),
+                name: NSWindow.didMoveNotification, object: window)
+        }
         updatePolling()
     }
 
+    // When an auto-hiding menu bar retracts, the status item moves offscreen.
+    // Resizing the editor can otherwise move the popover to the screen edge.
+    @objc private func keepListPosition(_ notification: Notification) {
+        guard let anchor = listAnchor, let window = notification.object as? NSWindow,
+              let bar = item.button?.window, let screen = window.screen,
+              !screen.frame.intersects(bar.frame), screen.frame.contains(anchor),
+              abs(window.frame.minX - anchor.x) > 1 else { return }
+        window.setFrameTopLeftPoint(anchor)
+    }
+
     func popoverDidClose(_ notification: Notification) {
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didMoveNotification, object: nil)
+        listAnchor = nil
+        hover.pin()
         model.editingID = nil
         model.warning = nil
         model.needsAccessibility = false

@@ -28,6 +28,7 @@ extension Tint {
 struct PopoverView: View {
     @ObservedObject var model: DeskModel
     @ObservedObject var overlay: MissionControlOverlay
+    @AppStorage("openOnHover") private var openOnHover = true
     @AppStorage("showOnSwitch") private var showOnSwitch = true
     let maxListHeight: CGFloat
     let selectDesktop: (UUID) -> Void
@@ -49,6 +50,7 @@ struct PopoverView: View {
                 Text("DeskNames").font(.system(size: 16, weight: .semibold))
                 Spacer()
                 Menu {
+                    Toggle("ホバーで一覧を開く", isOn: $openOnHover)
                     Button("再読み込み") { model.refresh() }
                     Divider()
                     Button("DeskNamesを終了") { NSApp.terminate(nil) }
