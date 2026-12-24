@@ -29,6 +29,7 @@ struct PopoverView: View {
     @ObservedObject var model: DeskModel
     @AppStorage("showOnSwitch") private var showOnSwitch = true
     let maxListHeight: CGFloat
+    let selectDesktop: (UUID) -> Void
 
     private var displays: [Display] { model.layout?.displays ?? [] }
 
@@ -71,7 +72,13 @@ struct PopoverView: View {
                     Button("もう一度試す") { model.refresh() }
                 }.frame(height: 154)
             } else {
-                if let warning = model.warning {
+                if model.needsAccessibility {
+                    notice("移動には「アクセシビリティ」でDeskNamesの許可が必要です。許可後、もう一度行をクリックしてください。")
+                    Button("アクセシビリティ設定を開く") {
+                        MissionControl.openPermissionSettings()
+                    }
+                    .padding(.top, 6)
+                } else if let warning = model.warning {
                     notice(warning)
                 } else if displays.contains(where: { $0.skipped > 0 || $0.current == .unknown }) {
                     notice("一部のデスクトップを識別できません。確認できたものだけ編集できます。")
@@ -146,7 +153,10 @@ struct PopoverView: View {
             .frame(height: 102)
         } else {
             DesktopRow(position: desktop.position, name: name, isCurrent: isCurrent) {
+                selectDesktop(desktop.id)
+            } edit: {
                 model.warning = nil
+                model.needsAccessibility = false
                 model.editingID = desktop.id
             }
             .frame(height: 46)
@@ -158,38 +168,53 @@ private struct DesktopRow: View {
     let position: Int
     let name: DesktopName?
     let isCurrent: Bool
+    let select: () -> Void
     let edit: () -> Void
     @State private var hovered = false
+    @State private var editingHovered = false
 
     var body: some View {
         let color = name?.tint.color ?? (isCurrent ? Tint.blue.color :
             Color(red: 0.45, green: 0.50, blue: 0.58))
-        Button(action: edit) {
-            HStack(spacing: 12) {
-                DesktopGlyph(position: position, color: color)
-                Text(name?.title ?? "名前をつける")
-                    .foregroundStyle(name != nil || isCurrent ? Color.primary : Color.secondary)
-                    .font(.system(size: 13, weight: name == nil ? .regular : .medium))
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-                if isCurrent {
-                    Text("表示中").font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.white).padding(.horizontal, 7).padding(.vertical, 3)
-                        .background(color, in: Capsule())
+        let label = name?.title ?? "デスクトップ \(position)"
+        HStack(spacing: 0) {
+            Button(action: select) {
+                HStack(spacing: 12) {
+                    DesktopGlyph(position: position, color: color)
+                    Text(label)
+                        .foregroundStyle(name != nil || isCurrent ? Color.primary : Color.secondary)
+                        .font(.system(size: 13, weight: name == nil ? .regular : .medium))
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    if isCurrent {
+                        Text("表示中").font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.white).padding(.horizontal, 7).padding(.vertical, 3)
+                            .background(color, in: Capsule())
+                    }
                 }
-                Image(systemName: "pencil").font(.system(size: 13))
-                    .foregroundStyle(hovered ? .primary : .secondary)
+                .padding(.leading, 10)
+                .frame(height: 43)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 10)
-            .frame(height: 43)
-            .background(isCurrent ? color.opacity(hovered ? 0.2 : 0.11)
-                          : Color.primary.opacity(hovered ? 0.06 : 0), in: RoundedRectangle(cornerRadius: 10))
-            .contentShape(Rectangle())
+            .onHover { hovered = $0 }
+            .help(isCurrent ? "表示中のデスクトップ" : "\(label) に移動")
+            .accessibilityLabel(isCurrent ? "\(label)、表示中。一覧を閉じる" : "\(label) に移動")
+
+            Button(action: edit) {
+                Image(systemName: "pencil").font(.system(size: 13))
+                    .foregroundStyle(editingHovered ? .primary : .secondary)
+                    .frame(width: 28, height: 28)
+                    .background(Color.primary.opacity(editingHovered ? 0.1 : 0), in: Circle())
+                    .frame(width: 38, height: 43)
+                    .contentShape(Rectangle())
+            }
+            .onHover { editingHovered = $0 }
+            .help("名前と色を編集")
+            .accessibilityLabel("\(label) の名前と色を編集")
         }
         .buttonStyle(.plain)
-        .onHover { hovered = $0 }
-        .help(name?.title ?? "デスクトップに名前をつける")
-        .accessibilityLabel("デスクトップ\(position)、\(name?.title ?? "未設定")\(isCurrent ? "、表示中" : "")を編集")
+        .background(isCurrent ? color.opacity(hovered ? 0.2 : 0.11)
+                      : Color.primary.opacity(hovered ? 0.06 : 0), in: RoundedRectangle(cornerRadius: 10))
     }
 }
 

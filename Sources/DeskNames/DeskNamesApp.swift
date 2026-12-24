@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private var delayedRefresh: Task<Void, Never>?
     private var timer: Timer?
+    private var isSwitching = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         UserDefaults.standard.register(defaults: ["showOnSwitch": true])
@@ -114,6 +115,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         if popover.isShown { popover.performClose(nil) } else { showPopover() }
     }
 
+    private func selectDesktop(_ id: UUID) {
+        guard !isSwitching else { return }
+        model.refresh()
+        guard let target = model.layout?.target(for: id) else {
+            model.warning = MissionControl.Failure.changed.localizedDescription
+            return
+        }
+        if target.isCurrent {
+            popover.performClose(nil)
+            return
+        }
+        guard AXIsProcessTrusted() else {
+            model.needsAccessibility = true
+            return
+        }
+
+        isSwitching = true
+        popover.close()
+        Task { @MainActor in
+            defer { self.isSwitching = false }
+            do {
+                try await self.model.navigate(to: id)
+            } catch {
+                self.model.warning = error.localizedDescription
+                if !self.popover.isShown { self.showPopover() }
+            }
+        }
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !popover.isShown { showPopover() }
         return true
@@ -124,7 +154,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         model.refresh()
         banner.hide()
         let height = button.window?.screen?.visibleFrame.height ?? 700
-        let view = PopoverView(model: model, maxListHeight: min(520, max(150, height - 260)))
+        let view = PopoverView(model: model, maxListHeight: min(520, max(150, height - 260))) {
+            [weak self] id in self?.selectDesktop(id)
+        }
         let host = NSHostingController(rootView: view)
         host.sizingOptions = [.preferredContentSize]
         popover.contentViewController = host
@@ -137,6 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func popoverDidClose(_ notification: Notification) {
         model.editingID = nil
         model.warning = nil
+        model.needsAccessibility = false
         updatePolling()
     }
 

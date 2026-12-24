@@ -9,7 +9,13 @@ final class DeskModel: ObservableObject {
     @Published private(set) var layout: SpaceLayout?
     @Published var editingID: UUID?
     @Published var warning: String?
+    @Published var needsAccessibility = false
     var onChange: (SpaceLayout?, SpaceLayout?) -> Void = { _, _ in }
+
+    func navigate(to id: UUID) async throws {
+        defer { refresh() }
+        try await MissionControl.select(id) { reader?.read() }
+    }
 
     func refresh() {
         let snapshot = reader?.read()
